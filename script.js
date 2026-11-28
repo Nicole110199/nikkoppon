@@ -1101,6 +1101,13 @@ function renderCart(){
   document.getElementById('promoApplied').innerHTML = promoAmount > 0
     ? '🎉 ' + promoResult.applied.map(escapeHtml).join(' · ') + ' aplicado'
     : '';
+  const tierHint = document.getElementById('tierHint');
+  if(tierHint){
+    tierHint.style.display = promoResult.nextTier ? '' : 'none';
+    tierHint.textContent = promoResult.nextTier
+      ? '✦ Agrega ' + formatCLP(promoResult.nextTier.missing) + ' más y obtén ' + promoResult.nextTier.percent + '% de descuento'
+      : '';
+  }
   document.getElementById('promoTotalRow').style.display = promoAmount > 0 ? '' : 'none';
   document.getElementById('promoAmountVal').textContent = '-' + formatCLP(promoAmount);
 
@@ -1187,6 +1194,33 @@ function loadPromotions(){
     .catch(err => console.error('Error cargando las promociones:', err));
 }
 
+/* ---------- descuentos automáticos por monto de compra ---------- */
+// Se leen de la pestaña "Escalas" de tu Google Sheet (columnas: minimo | porcentaje | activo).
+// Se aplica SOLO el tramo más alto que alcance el carrito, medido después de las
+// promociones (2x1, etc.) y antes del cupón y del envío.
+// Estos valores son un respaldo: se usan si la hoja no se puede leer.
+const DEFAULT_TIER_DISCOUNTS = [
+  { min:5000, percent:20 },
+  { min:3000, percent:15 },
+  { min:1000, percent:10 }
+];
+let tierDiscounts = DEFAULT_TIER_DISCOUNTS.slice();
+
+function loadTiers(){
+  if(!APPS_SCRIPT_URL) return;
+  fetch(APPS_SCRIPT_URL + '?action=tiers')
+    .then(res => res.json())
+    .then(data => {
+      if(!data || data.error || !Array.isArray(data.items)){
+        console.warn('No se pudo leer la pestaña Escalas, se usan los valores por defecto.', data && data.error);
+        return;
+      }
+      tierDiscounts = data.items;
+      renderCart();
+    })
+    .catch(err => console.warn('No se pudo leer la pestaña Escalas, se usan los valores por defecto:', err));
+}
+
 // Calcula cuánto se descuenta en total por promociones activas, y devuelve
 // también los nombres de las que efectivamente se aplicaron (para mostrar
 // en el carrito y mandar en el pedido).
@@ -1226,7 +1260,23 @@ function computePromotions(){
     }
   });
 
-  return { discount: Math.round(discount), applied };
+  // Descuento por tramo de compra
+  const baseAfterPromos = getCartSubtotal() - Math.round(discount);
+  let nextTier = null;
+  const sortedTiers = tierDiscounts.slice().sort((a,b)=>b.min-a.min);
+  const tier = sortedTiers.find(t => baseAfterPromos >= t.min);
+  if(tier){
+    const amount = Math.round(baseAfterPromos * (tier.percent / 100));
+    if(amount > 0){
+      discount += amount;
+      applied.push(tier.percent + '% de descuento por compra sobre ' + formatCLP(tier.min));
+    }
+  }
+  // Próximo tramo (para avisarle a la clienta cuánto le falta)
+  const higher = tierDiscounts.filter(t => t.min > baseAfterPromos).sort((a,b)=>a.min-b.min)[0];
+  if(higher && cart.length > 0) nextTier = { missing: higher.min - baseAfterPromos, percent: higher.percent };
+
+  return { discount: Math.round(discount), applied, nextTier };
 }
 
 // Revisa si un item del carrito coincide con el producto (y, si el cupón
@@ -1661,6 +1711,10 @@ function initHeroCarousel(){
   const dotsWrap = document.getElementById('heroDots');
   if(!banner || slides.length === 0) return;
 
+  // Siempre se muestra la primera foto, aunque en el HTML se haya olvidado
+  // la clase "active" (sin ella, la imagen queda invisible).
+  showHeroSlide(0);
+
   if(slides.length > 1){
     banner.classList.add('has-multiple');
     dotsWrap.innerHTML = '';
@@ -2069,6 +2123,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   loadPostits();
   loadDiscounts();
   loadPromotions();
+  loadTiers();
 
   // Listeners globales del recortador de poster (se agregan una sola vez;
   // cropDrag.active controla si realmente hay que mover algo)
