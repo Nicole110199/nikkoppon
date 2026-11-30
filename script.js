@@ -11,7 +11,8 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwKkTuXtlesP_SC
    pongas en SHARED_SECRET dentro de google-apps-script.gs — así el script
    rechaza pedidos que no vengan de tu propia página. */
 const SHARED_SECRET = 'cree-la-cuenta-fucionando-mi-nombre-con-Nippon';
-
+// CONFIGURACIÓN GENERAL DE DESCUENTOS
+const DESCUENTOS_ACTIVOS = false;
 /* ---------- botón "volver" del celular/navegador ----------
    Cada vez que se abre el carrito o alguna ventana (modal), se guarda un
    "paso" en el historial del navegador. Así, si el cliente usa la flechita
@@ -1225,6 +1226,9 @@ function loadTiers(){
 // también los nombres de las que efectivamente se aplicaron (para mostrar
 // en el carrito y mandar en el pedido).
 function computePromotions(){
+  if (!DESCUENTOS_ACTIVOS) {
+     return { discount: 0, applied: [], nextTier: null };
+  }
   let discount = 0;
   const applied = [];
 
@@ -1290,6 +1294,7 @@ function couponMatchesItem(item, coupon){
 }
 
 function applyDiscountCode(){
+  if (!DESCUENTOS_ACTIVOS) return;
   const input = document.getElementById('discountInput');
   const code = input.value.trim().toUpperCase();
   const errorEl = document.getElementById('discountError');
@@ -1354,6 +1359,7 @@ function revalidateAppliedDiscount(){
 }
 
 function getDiscountAmount(subtotal){
+  if (!DESCUENTOS_ACTIVOS) return 0;
   if(!appliedDiscount) return 0;
 
   if(appliedDiscount.tipo === 'cantidad_fija'){
